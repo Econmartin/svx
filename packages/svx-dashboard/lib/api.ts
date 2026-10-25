@@ -26,7 +26,7 @@ export interface StrategyPnlRow {
   pnl24hUsdc: number;
   trades24h: number;
   lastTradeAtMs: number;
-  /** The same totals from the start of live mainnet trading (status.liveStartMs). */
+  /** The same totals from status.paperSinceMs (the switchboard's scoring window). */
   sinceStart?: { trades: number; settled: number; wins: number; pnlUsdc: number };
 }
 
@@ -93,6 +93,9 @@ export interface BotStatus {
   strategyPnlToday?: StrategyPnlRow[];
   /** First live trade by the current Predict strategies — "mainnet trading began". */
   liveStartMs?: number | null;
+  /** Start of the sinceStart totals: the later of live start and the
+   *  switchboard's scoring window (2026-10-20 relaunch). */
+  paperSinceMs?: number | null;
   /** Cost sitting in open positions (money at risk; not a mark-to-market).
    *  Replaced the old hardcoded `unrealizedPnlUsdc: 0`. */
   openCostUsdc?: number;

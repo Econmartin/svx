@@ -9,7 +9,12 @@ import express, { type Express, type Request, type Response } from 'express';
 import { unclaimedSummary } from '../exec/claim-settled.js';
 import { huntState, recentFadeEvals } from '../ops/fade-hunt.js';
 import { fadeSpikeSettings } from '../strategy/fade-spike.js';
-import { SWITCHBOARD, backfillEntryEdges, evaluateSwitchboard } from '../strategy/switchboard.js';
+import {
+  SWITCHBOARD,
+  backfillEntryEdges,
+  evaluateSwitchboard,
+  scoreSinceMs,
+} from '../strategy/switchboard.js';
 import { bankGauge } from '../ops/bank-gauge.js';
 import { scoreShadowSignals } from '../ops/shadow-signals.js';
 import { scoreCrossVenue } from '../ops/cross-venue.js';
@@ -140,6 +145,10 @@ export function startApiServer(deps: ApiDeps): { app: Express; stop: () => void 
         ? clampFloat(req.query.dayStartMs, Date.now() - 48 * 3600_000, Date.now(), since24h)
         : null;
     const liveStartMs = deps.ledger.firstLivePredictTradeMs();
+    // Paper totals count from the switchboard's scoring window (the
+    // 2026-10-20 relaunch) or live start, whichever is later: older paper
+    // ran under rules that no longer exist.
+    const paperSinceMs = liveStartMs == null ? null : Math.max(liveStartMs, scoreSinceMs());
     const open = deps.ledger.openTrades();
     // All-time realized PnL — survives bot restarts. Falls back to 0 if the
     // ledger is empty.
@@ -187,14 +196,16 @@ export function startApiServer(deps: ApiDeps): { app: Express; stop: () => void 
       // Per-(strategy, mode) Predict-side PnL — the honest headline source.
       // realizedPnlUsdc above blends the July V1 poly-arb era with whatever
       // trades today; consumers should sum the rows they mean.
-      strategyPnl: deps.ledger.strategyPnlBreakdown(since24h, liveStartMs),
+      strategyPnl: deps.ledger.strategyPnlBreakdown(since24h, paperSinceMs),
       // Same rows with the 24h columns counted from dayStartMs instead.
       ...(dayStartMs != null && {
-        strategyPnlToday: deps.ledger.strategyPnlBreakdown(dayStartMs, liveStartMs),
+        strategyPnlToday: deps.ledger.strategyPnlBreakdown(dayStartMs, paperSinceMs),
       }),
       // First live trade by the current Predict strategies: "mainnet trading
-      // began". strategyPnl rows carry sinceStart totals from this instant.
+      // began".
       liveStartMs,
+      // strategyPnl rows carry sinceStart totals from this instant.
+      paperSinceMs,
       // Settled Predict winners not yet claimed into the account (USD), from
       // the last claim sweep. Non-zero for long = payouts are not landing.
       predictUnclaimedUsdc: unclaimedSummary()?.unclaimedUsdc ?? null,

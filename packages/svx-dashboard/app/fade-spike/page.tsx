@@ -42,7 +42,7 @@ import {
 
 interface PageData {
   rows: StrategyPnlRow[];
-  liveStartMs: number | null;
+  paperSinceMs: number | null;
   open: TradeRecord[];
   closed: TradeRecord[];
   shadow: ShadowSignalScore[];
@@ -101,7 +101,7 @@ export default function FadeSpikePage() {
       // (fade spike, green shadow signals, edge trackers) plus the paper-only
       // harvest v2 / divergence mint.
       rows: (status.strategyPnl ?? []).filter((r) => CURRENT_TAGS.includes(r.strategy)),
-      liveStartMs: status.liveStartMs ?? null,
+      paperSinceMs: status.paperSinceMs ?? status.liveStartMs ?? null,
       // The trade log shows every trade we have made, whatever opened it.
       open,
       closed,
@@ -134,10 +134,11 @@ export default function FadeSpikePage() {
   // Win rate and 24h activity follow the headline mode, so a busy paper
   // strategy (harvest v2) can't blur the live numbers.
   const head = mode === 'live' ? live : paper;
-  // Paper counts ONLY from the start of live mainnet trading (26 Sep): the
-  // older paper history predates mainnet fees. Never falls back to all-time —
-  // a bot that doesn't report since-start totals shows a dash instead.
-  const paperSince = data?.liveStartMs ?? null;
+  // Paper counts ONLY from the switchboard's scoring window (the 20 Oct
+  // relaunch): older paper ran under rules that no longer exist. Never falls
+  // back to all-time — a bot that doesn't report since-start totals shows a
+  // dash instead.
+  const paperSince = data?.paperSinceMs ?? null;
   const paperRows = (data?.rows ?? [])
     .filter((r) => r.mode === 'paper' && r.sinceStart)
     .map((r) => ({ ...r, ...r.sinceStart! }))
@@ -241,7 +242,7 @@ export default function FadeSpikePage() {
             hint: paperTotal
               ? paperBreakdown || `${paperTotal.settled} settled · ${paperTotal.wins} won`
               : paperSince
-                ? 'no paper trades since live trading began'
+                ? 'no paper trades in the scoring window'
                 : 'counts from the first live trade',
           },
           {

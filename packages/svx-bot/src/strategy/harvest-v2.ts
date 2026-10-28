@@ -17,6 +17,7 @@
 import type { OracleSnapshot } from 'svx-shared/types';
 import { binaryUpFromTotalVariance } from '../pricing/bs.js';
 import { evalTotalVariance } from '../pricing/svi.js';
+import { estimateMintCost, type FeePolicy } from '../pricing/predict-sdk.js';
 
 export interface HarvestV2Gates {
   /** Entry window before expiry, in ms. */
@@ -130,4 +131,32 @@ export function decideHarvestV2(
     costPrice: best.prob,
     reason: `harvest_v2:${best.direction}@${best.prob.toFixed(2)}_ttm${Math.round(ttm / 1000)}s`,
   };
+}
+
+/**
+ * What a paper clip books: premium plus the market's own fee, or premium
+ * alone when the market's fee policy isn't known. Null when the policy is
+ * known and refuses the order (entry band, minimum premium): the chain would
+ * abort that mint, so paper must not book it either. Until 2026-10-28 paper
+ * fell back to premium-only here, and after the relaunch's 25–75¢ band every
+ * ~77¢ harvest clip was booked fee-free although none could have filled.
+ */
+export function paperClipCost(args: {
+  fees?: FeePolicy;
+  expiryMs: number;
+  nowMs: number;
+  costPrice: number;
+  direction: 'up' | 'down';
+  quantity: number;
+}): number | null {
+  if (!args.fees) return args.quantity * args.costPrice;
+  const est = estimateMintCost({
+    fees: args.fees,
+    expiryMs: args.expiryMs,
+    nowMs: args.nowMs,
+    sideProbability: args.costPrice,
+    direction: args.direction,
+    quantity: args.quantity,
+  });
+  return est?.cost ?? null;
 }

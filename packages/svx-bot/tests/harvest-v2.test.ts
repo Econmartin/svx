@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideHarvestV2, type HarvestV2Gates } from '../src/strategy/harvest-v2.js';
+import { decideHarvestV2, paperClipCost, type HarvestV2Gates } from '../src/strategy/harvest-v2.js';
 import type { OracleSnapshot } from 'svx-shared/types';
 
 const NOW = 1_785_200_000_000;
@@ -79,5 +79,45 @@ describe('protocol minimum net premium', () => {
     const d = decideHarvestV2({ ...base, snap: snap() }, { ...gates, quantityDusdc: 5 });
     expect(d.enter).toBe(true);
     expect(d.costPrice * 5).toBeGreaterThanOrEqual(1.1);
+  });
+});
+
+describe('paperClipCost', () => {
+  // The relaunched mainnet markets' policy, read off a live market 2026-10-25.
+  const fees = {
+    baseFee: 204_000_000n,
+    minFee: 22_000_000n,
+    expiryFeeWindowMs: 60_000n,
+    expiryFeeMaxMultiplier: 3_000_000_000n,
+    minEntryProbability: 250_000_000n, // 25¢
+    maxEntryProbability: 750_000_000n, // 75¢
+    inventoryImpactMaxRate: 0n,
+    inventoryImpactScale: 1_000_000_000n,
+    backingBufferLambda: 310_000_000n,
+  } as never;
+  const clip = (costPrice: number, direction: 'up' | 'down', withFees = true) =>
+    paperClipCost({
+      fees: withFees ? fees : undefined,
+      expiryMs: NOW + 90_000,
+      nowMs: NOW,
+      costPrice,
+      direction,
+      quantity: 5,
+    });
+
+  it('books premium plus fee inside the entry band', () => {
+    const cost = clip(0.7, 'up')!;
+    // base fee × √(p(1−p)) ≈ 9.3¢ a contract on top of the 70¢ premium
+    expect(cost / 5).toBeGreaterThan(0.75);
+    expect(cost / 5).toBeLessThan(0.85);
+  });
+
+  it('refuses a favourite above the band on either side, as the chain does', () => {
+    expect(clip(0.77, 'up')).toBeNull();
+    expect(clip(0.77, 'down')).toBeNull();
+  });
+
+  it('falls back to premium alone when the fee policy is unknown', () => {
+    expect(clip(0.77, 'up', false)).toBeCloseTo(3.85, 9);
   });
 });

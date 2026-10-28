@@ -39,7 +39,7 @@ import {
   recordBoardTenorProbes,
   resolveV2CalibrationProbes,
 } from './ops/calibration-v2.js';
-import { decideHarvestV2 } from './strategy/harvest-v2.js';
+import { decideHarvestV2, paperClipCost } from './strategy/harvest-v2.js';
 import { recordShadowDecisions, resolveShadowDecisions } from './ops/shadow-signals.js';
 import {
   crossVenueEnabled,
@@ -94,7 +94,6 @@ import { admissibleStrike } from './exec/ptb-v2.js';
 import {
   accountBalance,
   boardPrice,
-  estimateMintCost,
   quoteCoinType,
   wrapperIdFor,
 } from './pricing/predict-sdk.js';
@@ -3645,17 +3644,17 @@ async function runHarvestV2Step(deps: {
     // market's own fee policy (base fee × √(p(1−p)), ramping near expiry).
     // Booking premium alone overstated paper PnL by the entire fee load —
     // 6–15¢ per contract on mainnet, larger than the edge being measured.
-    const feeEst = meta?.feePolicy
-      ? estimateMintCost({
-          fees: meta.feePolicy,
-          expiryMs: o.expiryMs,
-          nowMs,
-          sideProbability: decision.costPrice,
-          direction: decision.direction,
-          quantity: quantityDusdc,
-        })
-      : null;
-    let costUsdc = feeEst?.cost ?? quantityDusdc * decision.costPrice;
+    // Null = the market's fee math refuses this order (entry band, minimum
+    // premium); the chain would too, so paper skips it below.
+    const paperCost = paperClipCost({
+      fees: meta?.feePolicy,
+      expiryMs: o.expiryMs,
+      nowMs,
+      costPrice: decision.costPrice,
+      direction: decision.direction,
+      quantity: quantityDusdc,
+    });
+    let costUsdc = paperCost ?? quantityDusdc * decision.costPrice;
     let mode: 'paper' | 'live' = 'paper';
     let txDigest: string | undefined;
     // Switchboard-live clip: the same 5-contract clip the paper score is
@@ -3748,6 +3747,14 @@ async function runHarvestV2Step(deps: {
         log.warn('svx.harvest_v2.live_error', { err: errMsg(e) });
         continue;
       }
+    }
+    if (mode === 'paper' && paperCost == null) {
+      log.debug('svx.harvest_v2.paper_refused', {
+        oracleId: o.oracleId,
+        costPrice: Number(decision.costPrice.toFixed(4)),
+        direction: decision.direction,
+      });
+      continue;
     }
     const tradeId = ledger.insertTrade({
       signalId: 'harvest_v2',

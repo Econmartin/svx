@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { parsePolyFillResponse, isMakerNotAllowedError } from '../src/exec/polymarket-client.js';
+import { parsePolyFillResponse, isMakerNotAllowedError, resolvePolymarketBuilderConfig } from '../src/exec/polymarket-client.js';
 import { RiskGate } from '../src/exec/risk.js';
 import type { LedgerStore } from '../src/ledger/store.js';
 import type { SvxConfig } from '../src/config.js';
@@ -334,5 +334,28 @@ describe('two-leg sizing math', () => {
     const polyOrderUsdc = polyCap; // fixed, not derived from predictNotional
     expect(polyOrderUsdc).toBe(2);
     expect(polyOrderUsdc).toBeLessThanOrEqual(predictNotional);
+  });
+});
+
+describe('resolvePolymarketBuilderConfig', () => {
+  it('returns undefined when unset, empty, or whitespace', () => {
+    expect(resolvePolymarketBuilderConfig(undefined)).toBeUndefined();
+    expect(resolvePolymarketBuilderConfig('')).toBeUndefined();
+    expect(resolvePolymarketBuilderConfig('   \t\n ')).toBeUndefined();
+  });
+
+  it('trims and lowercases a valid 64-hex bytes32 literal', () => {
+    const upper = `0x${'A1B2C3D4'.repeat(8)}`;
+    expect(resolvePolymarketBuilderConfig(`  ${upper}\n`)).toEqual({
+      builderCode: upper.toLowerCase(),
+    });
+  });
+
+  it('rejects all-zero and malformed builder codes', () => {
+    expect(resolvePolymarketBuilderConfig(`0x${'0'.repeat(64)}`)).toBeUndefined();
+    expect(resolvePolymarketBuilderConfig('0x1234')).toBeUndefined();
+    expect(resolvePolymarketBuilderConfig('ab'.repeat(32))).toBeUndefined();
+    expect(resolvePolymarketBuilderConfig(`0x${'g'.repeat(64)}`)).toBeUndefined();
+    expect(resolvePolymarketBuilderConfig(`0x${'1'.repeat(65)}`)).toBeUndefined();
   });
 });

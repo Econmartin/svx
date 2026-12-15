@@ -67,6 +67,22 @@ const CONDITIONAL_TOKENS_ABI = parseAbi([
 ]);
 
 const ZERO_BYTES32 = ('0x' + '0'.repeat(64)) as `0x${string}`;
+const BUILDER_CODE_HEX_RE = /^0x[0-9a-fA-F]{64}$/;
+
+export function resolvePolymarketBuilderConfig(
+  raw = process.env.POLYMARKET_BUILDER_CODE,
+): { builderCode: `0x${string}` } | undefined {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return undefined;
+  const normalized = trimmed.toLowerCase();
+  if (!BUILDER_CODE_HEX_RE.test(trimmed) || normalized === ZERO_BYTES32) {
+    log.warn('svx.poly_client.invalid_builder_code', {
+      hint: 'POLYMARKET_BUILDER_CODE must be a non-zero 64-hex bytes32 (0x + 64 hex chars); ignoring.',
+    });
+    return undefined;
+  }
+  return { builderCode: normalized as `0x${string}` };
+}
 
 export interface PolyExecOptions {
   /** L2 API credentials. Required for any state-changing call. */
@@ -123,6 +139,7 @@ export class PolymarketExecClient {
     this.signatureMode = cfg.polySignatureType;
 
     const chain = endpoints.network === 'amoy' ? Chain.AMOY : Chain.POLYGON;
+    const builderConfig = opts.creds ? resolvePolymarketBuilderConfig() : undefined;
     this.clob = new ClobClient({
       host: endpoints.clobHost,
       chain,
@@ -130,6 +147,7 @@ export class PolymarketExecClient {
       creds: opts.creds,
       signatureType,
       funderAddress,
+      ...(builderConfig ? { builderConfig } : {}),
     });
 
     log.info('svx.poly_client.constructed', {

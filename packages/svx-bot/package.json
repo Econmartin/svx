@@ -35,8 +35,8 @@
   },
   "dependencies": {
     "@mysten/bcs": "^1.1.0",
-    "@mysten/deepbook-v3": "^2.8.0",
-    "@mysten/sui": "^2.37.0",
+    "@mysten/deepbook-v3": "^3.3.0",
+    "@mysten/sui": "^3.1.2",
     "@nktkas/hyperliquid": "^0.32.2",
     "@polymarket/clob-client-v2": "^1.0.6",
     "@types/js-yaml": "^4.0.9",

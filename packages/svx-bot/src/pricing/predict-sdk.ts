@@ -224,15 +224,23 @@ export async function resolvedPricer(
 export type FeePolicy = Parameters<typeof sdkCost.mintCost>[0]['fees'] & {
   /**
    * The market's sponsored fee-incentive balance (raw USDC). While it lasts,
-   * a sponsor pays `fee_incentive_subsidy_rate` (20%) of each MINT fee — the
-   * "20% off" promotion from 2026-09-29 ~12:00 UTC. Passed to the SDK so
+   * a sponsor pays `feeIncentiveSubsidyRate` of each MINT fee (the promotion
+   * from 2026-09-29; 20% then, 10% since 2026-12-04). Passed to the SDK so
    * every estimate matches the chain's net cost; absent/zero = no rebate.
    */
   feeIncentiveBalance?: bigint;
+  /**
+   * The underlying's live subsidy rate (1e9 = 100%). SDK ≥3.2 assumes NO
+   * subsidy when this is omitted, so a policy without it overstates cost.
+   */
+  feeIncentiveSubsidyRate?: bigint;
 };
 
-/** The sponsor balance as the SDK's mintCost input (0 when unknown). */
-const incentiveInput = (fees: FeePolicy) => ({ feeIncentiveBalance: fees.feeIncentiveBalance ?? 0n });
+/** The sponsor balance and rate as the SDK's mintCost input (no rebate when unknown). */
+const incentiveInput = (fees: FeePolicy) => ({
+  feeIncentiveBalance: fees.feeIncentiveBalance ?? 0n,
+  ...(fees.feeIncentiveSubsidyRate != null && { feeIncentiveSubsidyRate: fees.feeIncentiveSubsidyRate }),
+});
 
 /**
  * Parse the fee policy out of an ExpiryMarket object's json. Each market
@@ -371,6 +379,30 @@ const INCENTIVE_REFRESH_MS = 30_000;
  * at creation, the sponsored fee-incentive balance is live, so the object is
  * re-read every INCENTIVE_REFRESH_MS.
  */
+const subsidyRateCache = new Map<number, { rate: bigint; atMs: number }>();
+
+/**
+ * The fee-incentive subsidy rate for a Propbook underlying id, read from the
+ * protocol config (admin-set, so cached like the incentive balance). Null when
+ * the read fails and nothing is cached: estimates then assume no rebate.
+ */
+async function subsidyRate(propbookUnderlyingId: number): Promise<bigint | null> {
+  const hit = subsidyRateCache.get(propbookUnderlyingId);
+  if (hit && Date.now() - hit.atMs < INCENTIVE_REFRESH_MS) return hit.rate;
+  const pc = predict();
+  const symbol = Object.values(pc.cfg.underlyings).find(
+    (u) => u.propbookUnderlyingId === propbookUnderlyingId,
+  )?.symbol;
+  if (!symbol) return hit?.rate ?? null;
+  const rate = await pc.read
+    .underlyingFees(symbol)
+    .then((f) => f.feeIncentiveSubsidyRate)
+    .catch(() => null);
+  if (rate == null) return hit?.rate ?? null;
+  subsidyRateCache.set(propbookUnderlyingId, { rate, atMs: Date.now() });
+  return rate;
+}
+
 export async function marketFeePolicy(marketId: string): Promise<FeePolicy | null> {
   const hit = feePolicyCache.get(marketId);
   if (hit && Date.now() - hit.atMs < INCENTIVE_REFRESH_MS) return hit.fees;
@@ -386,7 +418,12 @@ export async function marketFeePolicy(marketId: string): Promise<FeePolicy | nul
   } catch {
     balance = 0n;
   }
-  const fees: FeePolicy = { ...policy, feeIncentiveBalance: balance };
+  const rate = await subsidyRate(Number(json?.propbook_underlying_id ?? 1));
+  const fees: FeePolicy = {
+    ...policy,
+    feeIncentiveBalance: balance,
+    ...(rate != null && { feeIncentiveSubsidyRate: rate }),
+  };
   if (feePolicyCache.size > 500) feePolicyCache.clear();
   feePolicyCache.set(marketId, { fees, atMs: Date.now() });
   return fees;

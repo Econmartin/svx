@@ -244,9 +244,13 @@ describe('fee incentive (the 20%-off promotion)', () => {
     backingBufferLambda: 310_000_000n,
   };
   const at = Date.now();
-  const cost = (feeIncentiveBalance?: bigint) =>
+  const cost = (feeIncentiveBalance?: bigint, feeIncentiveSubsidyRate: bigint | null = 200_000_000n) =>
     estimateBoundaryCost({
-      fees: { ...policy, ...(feeIncentiveBalance != null && { feeIncentiveBalance }) } as never,
+      fees: {
+        ...policy,
+        ...(feeIncentiveSubsidyRate != null && { feeIncentiveSubsidyRate }),
+        ...(feeIncentiveBalance != null && { feeIncentiveBalance }),
+      } as never,
       expiryMs: at + 120_000,
       nowMs: at,
       lowerUp: 0.5,
@@ -260,6 +264,13 @@ describe('fee incentive (the 20%-off promotion)', () => {
     expect(cost(1_000_000_000n)).toBeCloseTo(0.5 + fee * 0.8, 6);
     // $0.50 left on a $100-contract clip: the rebate stops at the balance.
     expect(cost(500_000n)).toBeCloseTo(full - 0.005, 6);
+  });
+
+  it('uses the live rate (10% since 2026-12-04) and assumes no rebate when the rate is unknown', () => {
+    const full = cost();
+    const fee = full - 0.5;
+    expect(cost(1_000_000_000n, 100_000_000n)).toBeCloseTo(0.5 + fee * 0.9, 6);
+    expect(cost(1_000_000_000n, null)).toBeCloseTo(full, 6);
   });
 });
 
